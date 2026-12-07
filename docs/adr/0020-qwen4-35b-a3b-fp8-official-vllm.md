@@ -127,3 +127,21 @@ Decision drivers from research (Dec 2026):
 - Rollback = revert this commit; `sync_models.py` re-downloads the
   FP4-Local checkpoint (HF_TOKEN secret unchanged) and the old digest is in
   git history.
+
+## Validation results (2026-12-07, post-deploy)
+
+guidellm concurrency sweep (1,2,4,8 streams; 30 s/level; agentic synthetic
+traffic) against the deployed service — full analysis in
+`guidellm/results/qwen4-baseline-2026-12-07.md`, raw JSON/CSV alongside:
+
+- Single-stream **36.5 tok/s out** (published community range 34–50 with MTP),
+  ITL 27.4 ms, TTFT 1.5 s — interactive latency target met.
+- Aggregate output throughput scales **30.6 → 98.9 tok/s (3.2×)** from
+  streams=1→8; no knee at 4, but time-to-first-output-token degrades ~6 s →
+  ~17.5 s at 8 (queueing). Practical cap: ~4 concurrent interactive sessions,
+  ~8 for batch.
+- **MTP-3 confirmed active**: 2.4–2.8 accepted spec tokens/iteration at every
+  concurrency level.
+- 27/27 requests successful, 0 errors across all stages.
+- Context: `--max-model-len auto` settled at **665,856** tokens (vs 262K under
+  ADR 0019).

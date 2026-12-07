@@ -39,11 +39,14 @@ docker build -t dgx-guidellm "${SCRIPT_DIR}" >/dev/null
 # paths before they ever reach docker - MSYS_NO_PATHCONV disables that.
 export MSYS_NO_PATHCONV=1
 
+# The tokenizer flag passes load_kwargs trust_remote_code=True: Qwen4's
+# tokenizer is remote-code (encoding_qwen4.py, needs xgrammar - see Dockerfile).
+# Harmless for older models whose tokenizers load natively.
 docker run --rm \
   -v "${RESULTS_DIR}:/results" \
   dgx-guidellm run \
   --backend kind=openai_http,target="${TARGET}" \
-  --tokenizer kind=huggingface_auto,model="${TOKENIZER_MODEL}" \
+  --tokenizer kind=huggingface_auto,model="${TOKENIZER_MODEL}",load_kwargs='{"trust_remote_code":true}' \
   --profile kind=concurrent \
   --override profile.streams "${CONCURRENCY_LEVELS}" \
   --constraint kind=max_duration,seconds="${DURATION_SECONDS}" \
