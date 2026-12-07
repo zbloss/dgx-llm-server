@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 
 BASE_URL = "http://localhost:8000"
-MODEL = "qwen3.8-flash-next"
+MODEL = "qwen4-35b-a3b"
 
 PROMPTS = {
     "no_think": {

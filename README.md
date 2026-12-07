@@ -8,9 +8,9 @@ Serves a quantized LLM from a DGX Spark over the local network via an OpenAI-com
 
 ## How it works
 
-- **A single vLLM server** (`eugr/spark-vllm-b12x:latest`, a community build - the checkpoint needs b12x kernels not yet in upstream vLLM) serves `nvidia/Qwen3.8-Flash-Next-FP4-Local` as `qwen3.8-flash-next` on port 8000. There is no model-swap-by-name - one model, always resident.
+- **A single vLLM server** (`vllm/vllm-openai` pinned to the official `qwen4` tag digest) serves `Qwen/Qwen4-35B-A3B-FP8` as `qwen4-35b-a3b` on port 8000. There is no model-swap-by-name - one model, always resident.
 - **`models/models.json`** is the GitOps manifest: push a change here and the self-hosted GitHub Actions runner on the DGX Spark downloads the new HuggingFace repo, removes the obsolete one, and restarts the stack.
-- **`compose.yaml`** carries the vLLM launch flags and the b12x/PLE-to-disk environment (copied from the model card's DGX Spark recipe, see `docs/adr/0019-vllm-b12x-fp4-local.md`) - edit it directly to retune the model. Expect a long first start (AOT compile, PLE table to disk); the healthcheck allows 15 minutes.
+- **`compose.yaml`** carries the vLLM launch flags (copied from the official vLLM Qwen4 recipe's DGX Spark profile, see `docs/adr/0020-qwen4-35b-a3b-fp8-official-vllm.md`) - edit it directly to retune the model. Expect a long first start (kernel compile); the healthcheck allows 30 minutes.
 - **Traefik** in the homelab K8s cluster terminates TLS and routes `dgx.blosshomelab.com` to the DGX Spark's fixed IP on port 8000. The manifests that actually do this live in the `home-server` GitOps repo (`kubernetes/apps/ml/dgx-vllm/`, Flux-managed) - `k8s/` in *this* repo is an illustrative example only, kept for reference, not applied anywhere.
 - The endpoint has no API key auth - access is scoped by network/Traefik routing, not by a bearer token.
 
@@ -94,15 +94,15 @@ The GitHub Actions workflow runs on the DGX Spark, downloads the new model, remo
 
 | Served model name | Model | Format | HF repo | GPU |
 |---|---|---|---|---|
-| `qwen3.8-flash-next` | Qwen3.8-Flash-Next (176B/6B-active hybrid MoE) | FP4-Local (`modelopt_mixed`) safetensors | `nvidia/Qwen3.8-Flash-Next-FP4-Local` | tensor-parallel-size 1, `gpu-memory-utilization 0.8`, FP8 KV cache, PLE table on disk |
+| `qwen4-35b-a3b` | Qwen4-35B-A3B (35B/3B-active hybrid MoE + vision) | FP8 safetensors | `Qwen/Qwen4-35B-A3B-FP8` | tensor-parallel-size 1, `gpu-memory-utilization 0.75`, FP8 KV cache + FP8 QSA indexer cache, n-gram table CPU-offloaded |
 
-MTP speculative decoding (4 tokens), `qwen3` reasoning parser and `qwen3_xml` tool parser, 8-request concurrency ceiling (`--max-num-seqs 8`), 262144 context. Replaced SGLang per `docs/adr/0019-vllm-b12x-fp4-local.md`; earlier history in `docs/adr/0016`-`0018`.
+MTP speculative decoding (3 tokens, index-shared), `qwen4` reasoning and tool-call parsers, `--max-model-len auto` (KV-limited). Replaced the b12x/Flash-Next setup per `docs/adr/0020-qwen4-35b-a3b-fp8-official-vllm.md`; earlier history in `docs/adr/0016`-`0019`.
 
 ---
 
 ## Client configuration
 
-All clients use `https://dgx.blosshomelab.com/v1` as the base URL and `qwen3.8-flash-next` in the `model` field. No API key is required.
+All clients use `https://dgx.blosshomelab.com/v1` as the base URL and `qwen4-35b-a3b` in the `model` field. No API key is required.
 
 **Claude Code / shell environment:**
 ```bash
@@ -118,7 +118,7 @@ export OPENAI_API_KEY=unused
     "type": "openai",
     "baseUrl": "https://dgx.blosshomelab.com/v1",
     "apiKey": "unused",
-    "models": ["qwen3.8-flash-next"]
+    "models": ["qwen4-35b-a3b"]
   }]
 }
 ```
@@ -132,7 +132,7 @@ client = OpenAI(
     api_key="unused",
 )
 response = client.chat.completions.create(
-    model="qwen3.8-flash-next",
+    model="qwen4-35b-a3b",
     messages=[{"role": "user", "content": "Hello"}],
 )
 ```

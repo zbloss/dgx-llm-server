@@ -20,9 +20,9 @@
 # Usage: ./run.sh [duration_seconds_per_concurrency_level]
 set -euo pipefail
 
-MODEL_NAME="${MODEL_NAME:-qwen3.8-flash-next}"
+MODEL_NAME="${MODEL_NAME:-qwen4-35b-a3b}"
 TARGET="${TARGET:-http://192.168.68.104:8000}"
-TOKENIZER_MODEL="${TOKENIZER_MODEL:-nvidia/Qwen3.8-Flash-Next-FP4-Local}"
+TOKENIZER_MODEL="${TOKENIZER_MODEL:-Qwen/Qwen4-35B-A3B-FP8}"
 CONCURRENCY_LEVELS="${CONCURRENCY_LEVELS:-1,2,4,8}"
 DURATION_SECONDS="${1:-${DURATION_SECONDS:-30}}"
 
