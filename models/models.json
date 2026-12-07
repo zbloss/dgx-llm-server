@@ -1,8 +1,8 @@
 {
   "models": [
     {
-      "name": "qwen3.8-flash-next",
-      "hf_repo": "nvidia/Qwen3.8-Flash-Next-FP4-Local"
+      "name": "qwen4-35b-a3b",
+      "hf_repo": "Qwen/Qwen4-35B-A3B-FP8"
     }
   ]
 }
