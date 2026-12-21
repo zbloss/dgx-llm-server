@@ -9,4 +9,8 @@ RUN uv pip install --system --no-cache "guidellm[recommended]"
 # Required by --tokenizer kind=huggingface_auto,model=Qwen/Qwen4-35B-A3B-FP8.
 RUN uv pip install --system --no-cache xgrammar
 
+# NemoChonk ships only Mistral's tekken.json (v15), no HF tokenizer files;
+# transformers loads it through mistral-common.
+RUN uv pip install --system --no-cache "mistral-common>=1.13"
+
 ENTRYPOINT ["guidellm"]

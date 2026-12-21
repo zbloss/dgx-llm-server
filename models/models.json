@@ -1,6 +1,10 @@
 {
   "models": [
     {
+      "name": "nemochonk-nano-95b-a7b",
+      "hf_repo": "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    },
+    {
       "name": "qwen4-35b-a3b",
       "hf_repo": "Qwen/Qwen4-35B-A3B-FP8"
     }

@@ -19,14 +19,15 @@ from dataclasses import dataclass, field
 
 
 BASE_URL = "http://localhost:8000"
-MODEL = "qwen4-35b-a3b"
+MODEL = "nemochonk-nano-95b-a7b"
 
 PROMPTS = {
-    "no_think": {
-        "messages": [{"role": "user", "content": "What is the capital of France? /no_think"}],
-        "max_tokens": 32,
+    "low_effort": {
+        "messages": [{"role": "user", "content": "What is the capital of France?"}],
+        "max_tokens": 256,
+        "reasoning_effort": "low",
     },
-    "medium_effort": {
+    "high_effort": {
         "messages": [
             {
                 "role": "user",
@@ -36,10 +37,10 @@ PROMPTS = {
                 ),
             }
         ],
-        "max_tokens": 512,
-        "chat_template_kwargs": {"reasoning_effort": "medium"},
+        "max_tokens": 4096,
+        "reasoning_effort": "high",
     },
-    "xhigh_effort": {
+    "max_effort": {
         "messages": [
             {
                 "role": "user",
@@ -50,8 +51,8 @@ PROMPTS = {
                 ),
             }
         ],
-        "max_tokens": 1024,
-        "chat_template_kwargs": {"reasoning_effort": "xhigh"},
+        "max_tokens": 8192,
+        "reasoning_effort": "max",
     },
 }
 
@@ -79,7 +80,7 @@ def stream_completion(base_url: str, payload: dict) -> Result:
     }).encode()
 
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-    # Note: chat_template_kwargs is passed as a top-level vLLM extension field, not in extra_body
+    # Note: reasoning_effort is a top-level field; chat_template_kwargs is rejected for Mistral models
 
     t_start = time.perf_counter()
     ttft: float | None = None

@@ -8,9 +8,9 @@ Serves a quantized LLM from a DGX Spark over the local network via an OpenAI-com
 
 ## How it works
 
-- **A single vLLM server** (`vllm/vllm-openai` pinned to the official `qwen4` tag digest) serves `Qwen/Qwen4-35B-A3B-FP8` as `qwen4-35b-a3b` on port 8000. There is no model-swap-by-name - one model, always resident.
+- **A single vLLM server** (`vllm/vllm-openai`, pinned by digest to a nightly) serves `mistralai/NemoChonk-Nano-95B-A7B-Preview` (Mistral 5 Nano) as `nemochonk-nano-95b-a7b` on port 8000. There is no model-swap-by-name - one model, always resident.
 - **`models/models.json`** is the GitOps manifest: push a change here and the self-hosted GitHub Actions runner on the DGX Spark downloads the new HuggingFace repo, removes the obsolete one, and restarts the stack.
-- **`compose.yaml`** carries the vLLM launch flags (copied from the official vLLM Qwen4 recipe's DGX Spark profile, see `docs/adr/0020-qwen4-35b-a3b-fp8-official-vllm.md`) - edit it directly to retune the model. Expect a long first start (kernel compile); the healthcheck allows 30 minutes.
+- **`compose.yaml`** carries the vLLM launch flags (the official vLLM recipe's DGX Spark profile plus two workarounds for the host's R580 driver, see `docs/adr/0021-nemochonk-nano-95b-official-vllm-nightly.md`) - edit it directly to retune the model. Expect a long first start (kernel compile); the healthcheck allows 30 minutes.
 - **Traefik** in the homelab K8s cluster terminates TLS and routes `dgx.blosshomelab.com` to the DGX Spark's fixed IP on port 8000. The manifests that actually do this live in the `home-server` GitOps repo (`kubernetes/apps/ml/dgx-vllm/`, Flux-managed) - `k8s/` in *this* repo is an illustrative example only, kept for reference, not applied anywhere.
 - The endpoint has no API key auth - access is scoped by network/Traefik routing, not by a bearer token.
 
@@ -83,7 +83,7 @@ Push any change to `models/models.json` or `compose.yaml`, or run the workflow m
 ## Swapping the model
 
 1. Update the entry in `models/models.json` (`name`, `hf_repo`, and an optional `allow_patterns` filter if the new repo publishes multiple quant variants and you only want one).
-2. Update `compose.yaml`'s `--model-path` / `--served-model-name` to match the new local path and repo id.
+2. Update `compose.yaml`'s `vllm serve` path / `--served-model-name` to match the new local path and repo id.
 3. Push to `main`.
 
 The GitHub Actions workflow runs on the DGX Spark, downloads the new model, removes the obsolete directory, and restarts the stack.
@@ -94,15 +94,21 @@ The GitHub Actions workflow runs on the DGX Spark, downloads the new model, remo
 
 | Served model name | Model | Format | HF repo | GPU |
 |---|---|---|---|---|
-| `qwen4-35b-a3b` | Qwen4-35B-A3B (35B/3B-active hybrid MoE + vision) | FP8 safetensors | `Qwen/Qwen4-35B-A3B-FP8` | tensor-parallel-size 1, `gpu-memory-utilization 0.75`, FP8 KV cache + FP8 QSA indexer cache, n-gram table CPU-offloaded |
+| `nemochonk-nano-95b-a7b` | Mistral 5 Nano Preview (95B/6.7B-active hybrid MoE + vision) | MXFP4 experts + MXFP8/BF16 trunk, Mistral-format safetensors | `mistralai/NemoChonk-Nano-95B-A7B-Preview` | tensor-parallel-size 1, `gpu-memory-utilization 0.65`, FP8 KV cache (automatic), Humming MoE kernels |
 
-MTP speculative decoding (3 tokens, index-shared), `qwen4` reasoning and tool-call parsers, `--max-model-len auto` (KV-limited). Replaced the b12x/Flash-Next setup per `docs/adr/0020-qwen4-35b-a3b-fp8-official-vllm.md`; earlier history in `docs/adr/0016`-`0019`.
+MTP speculative decoding (3 tokens), `mistral` reasoning and tool-call parsers, `--max-model-len 262144`, `--max-num-seqs 16`. Replaced Qwen4-35B-A3B per `docs/adr/0021-nemochonk-nano-95b-official-vllm-nightly.md`. The Qwen4 checkpoint stays in `models/models.json`, downloaded but not served, as a quick rollback; drop the entry once this model has proven itself.
+
+Request rules that differ from Qwen4 (violations return HTTP 400):
+
+- `reasoning_effort` accepts only `low`, `high` (default) or `max`. Thinking cannot be turned off, so leave room for it in `max_tokens`.
+- Set it as a top-level request field. `chat_template_kwargs` is rejected.
+- Mistral recommends `temperature=1.0`, `top_p=1.0`, `min_p=0.005`; the server defaults to these.
 
 ---
 
 ## Client configuration
 
-All clients use `https://dgx.blosshomelab.com/v1` as the base URL and `qwen4-35b-a3b` in the `model` field. No API key is required.
+All clients use `https://dgx.blosshomelab.com/v1` as the base URL and `nemochonk-nano-95b-a7b` in the `model` field. No API key is required.
 
 **Claude Code / shell environment:**
 ```bash
@@ -118,7 +124,7 @@ export OPENAI_API_KEY=unused
     "type": "openai",
     "baseUrl": "https://dgx.blosshomelab.com/v1",
     "apiKey": "unused",
-    "models": ["qwen4-35b-a3b"]
+    "models": ["nemochonk-nano-95b-a7b"]
   }]
 }
 ```
@@ -132,7 +138,7 @@ client = OpenAI(
     api_key="unused",
 )
 response = client.chat.completions.create(
-    model="qwen4-35b-a3b",
+    model="nemochonk-nano-95b-a7b",
     messages=[{"role": "user", "content": "Hello"}],
 )
 ```
@@ -181,4 +187,4 @@ curl -s http://localhost:8000/v1/models | jq .
 ./guidellm/run.sh [duration_seconds]   # default 30s per sweep step
 ```
 
-This builds the image (if needed), runs a `sweep` profile (synchronous -> throughput -> ramping constant-rate steps) against `qwen3.8-flash-next` on the Spark, and writes timestamped results to `guidellm/results/<model>_<YYYYmmdd-HHMMSS>.{json,csv}` for tracking performance over time across config changes. Override `TARGET`, `TOKENIZER_MODEL`, or `MODEL_NAME` env vars to point at a different server or model.
+This builds the image (if needed), runs a `sweep` profile (synchronous -> throughput -> ramping constant-rate steps) against `nemochonk-nano-95b-a7b` on the Spark, and writes timestamped results to `guidellm/results/<model>_<YYYYmmdd-HHMMSS>.{json,csv}` for tracking performance over time across config changes. Override `TARGET`, `TOKENIZER_MODEL`, or `MODEL_NAME` env vars to point at a different server or model.

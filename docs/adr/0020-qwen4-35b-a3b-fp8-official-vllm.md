@@ -1,6 +1,6 @@
 # ADR 0020: Serve Qwen4-35B-A3B-FP8 with the official vLLM qwen4 image
 
-**Status:** Accepted - unverified pending deploy
+**Status:** Superseded by ADR 0021
 **Date:** 2026-12-07
 **Supersedes:** ADR 0019 (and, through it, the Qwen3.8-Flash-Next era of 0016-0018)
 

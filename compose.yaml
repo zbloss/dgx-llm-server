@@ -1,14 +1,11 @@
 services:
   vllm-server:
-    # ADR 0020: switch from the b12x community build (Qwen3.8-Flash-Next) to
-    # the official vLLM qwen4 image serving Qwen/Qwen4-35B-A3B-FP8 with the
-    # DGX Spark profile from the vLLM recipe (FP8 KV cache — NVFP4 KV is not
-    # supported on SM121; --gpu-memory-utilization 0.75 because GPU and CPU
-    # share the 128 GB unified pool). The n-gram ("engram") table is ~20.5 GB
-    # and is CPU-offloaded by default on this checkpoint; no b12x/PLE env is
-    # needed. Pinned to the digest of the qwen4 tag (2026-12-04 build,
-    # multi-arch arm64) verified 2026-12-07; bump deliberately, not on pull.
-    image: vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+    # ADR 0021: official vLLM nightly serving Mistral 5 Nano
+    # (mistralai/NemoChonk-Nano-95B-A7B-Preview). Model support landed in
+    # vllm#75326 and DGX Spark support in vllm#75682; neither is in a release
+    # yet (needs >= 0.37.0), hence a nightly. Pinned to the multi-arch digest
+    # of nightly-5abeebdb (2026-12-21); bump deliberately, not on pull.
+    image: vllm/vllm-openai@sha256:4e7e3f07a5375eec055616e994157291656b5f87bbd008ad6d7c248901db4086
     restart: unless-stopped
     ipc: host
     shm_size: "16g"
@@ -27,30 +24,47 @@ services:
       - /home/zbloss/.triton:/root/.triton
     environment:
       - HF_HUB_OFFLINE=1
-      - VLLM_USE_RUST_FRONTEND=1
+      # VLLM_USE_RUST_FRONTEND is deliberately unset: this model is rendered by
+      # mistral_common, which the Rust frontend does not implement. The default
+      # (auto) picks the Python frontend; forcing 1 bypasses that check.
+      #
+      # Without expandable segments, long prefills grow torch's cache by ~15 GiB of the
+      # memory shared with the CPU (0.6 GB with it; measured in vllm#75682).
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      # Persist Humming's JIT-compiled kernels in the mounted vLLM cache.
+      - HUMMING_CACHE_DIR=/root/.cache/vllm/humming
       # First start after a checkpoint download routinely exceeds the
       # default 600 s engine-ready timeout on the Spark (NVIDIA DGX Spark
-      # known-issues + the vLLM qwen4 recipe troubleshooting note).
+      # known-issues).
       - VLLM_ENGINE_READY_TIMEOUT_S=1800
     entrypoint: ["bash", "-c"]
+    # vLLM recipe's DGX Spark profile, plus two flags for this host's R580
+    # driver: the nightly's Marlin MoE kernels and vision FlashAttention ship
+    # as CUDA 13.2 PTX, which R580 cannot JIT (cudaErrorUnsupportedPtxVersion).
+    # Humming and SDPA avoid both. See ADR 0021 before removing either.
+    # --max-num-seqs is sized for a few agents at once, not a public endpoint.
     command:
       - >-
-        exec vllm serve /models/Qwen--Qwen4-35B-A3B-FP8
-        --served-model-name qwen4-35b-a3b
+        exec vllm serve /models/mistralai--NemoChonk-Nano-95B-A7B-Preview
+        --served-model-name nemochonk-nano-95b-a7b
         --host 0.0.0.0
         --port 8000
-        --trust-remote-code
+        --tokenizer-mode mistral
+        --config-format mistral
+        --load-format mistral
         --enable-prefix-caching
         --tensor-parallel-size 1
-        --max-model-len auto
+        --gpu-memory-utilization 0.65
+        --max-model-len 262144
+        --max-num-seqs 16
         --disable-flashinfer-autotune
-        --attention-config.indexer_kv_dtype fp8
-        --kv-cache-dtype fp8
+        --moe-backend humming
+        --mm-encoder-attn-backend TORCH_SDPA
         --enable-auto-tool-choice
-        --tool-call-parser qwen4
-        --reasoning-parser qwen4
-        --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
-        --gpu-memory-utilization 0.75
+        --tool-call-parser mistral
+        --reasoning-parser mistral
+        --override-generation-config '{"min_p":0.005}'
+        --speculative-config '{"method":"mtp","num_speculative_tokens":3}'
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8000/v1/models || exit 1"]
       interval: 30s
@@ -85,7 +99,7 @@ services:
       - MEM_AVAILABLE_MIN_KB=4194304
       - TARGET_CONTAINER=dgx-llm-server-vllm-server-1
       - POLL_INTERVAL_SECONDS=2
-      # Startup (kernel compile + n-gram table load) dips MemAvailable
+      # Startup (kernel compile + weight load) dips MemAvailable
       # below the threshold for a few seconds and recovers on its own (seen
       # 2026-10-23 under b12x autotune: 1.8 GiB, back to 42 GiB six seconds
       # later). Only act on a sustained shortfall.
