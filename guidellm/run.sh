@@ -20,9 +20,9 @@
 # Usage: ./run.sh [duration_seconds_per_concurrency_level]
 set -euo pipefail
 
-MODEL_NAME="${MODEL_NAME:-qwen4-35b-a3b}"
+MODEL_NAME="${MODEL_NAME:-nemochonk-nano-95b-a7b}"
 TARGET="${TARGET:-http://192.168.68.104:8000}"
-TOKENIZER_MODEL="${TOKENIZER_MODEL:-Qwen/Qwen4-35B-A3B-FP8}"
+TOKENIZER_MODEL="${TOKENIZER_MODEL:-mistralai/NemoChonk-Nano-95B-A7B-Preview}"
 CONCURRENCY_LEVELS="${CONCURRENCY_LEVELS:-1,2,4,8}"
 DURATION_SECONDS="${1:-${DURATION_SECONDS:-30}}"
 
@@ -39,9 +39,9 @@ docker build -t dgx-guidellm "${SCRIPT_DIR}" >/dev/null
 # paths before they ever reach docker - MSYS_NO_PATHCONV disables that.
 export MSYS_NO_PATHCONV=1
 
-# The tokenizer flag passes load_kwargs trust_remote_code=True: Qwen4's
+# The tokenizer flag passes load_kwargs trust_remote_code=True for Qwen4, whose
 # tokenizer is remote-code (encoding_qwen4.py, needs xgrammar - see Dockerfile).
-# Harmless for older models whose tokenizers load natively.
+# Harmless for models whose tokenizers load natively, NemoChonk's included.
 docker run --rm \
   -v "${RESULTS_DIR}:/results" \
   dgx-guidellm run \
